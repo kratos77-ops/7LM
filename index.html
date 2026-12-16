@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>A World Made of Happy Birthday</title>
+<meta name="claude:search" content="A cinematic 3D Earth whose continents are built from 22,000 glowing pink “Happy birthday” wishes in many languages. Plays a 24-second zoom into the words and back out. Drag to spin, scrub or replay.">
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;1,500&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark}
+html,body{margin:0;height:100%;background:#02030a;color:#ffe6f4;font-family:'Cormorant Garamond',Georgia,serif;overflow:hidden}
+canvas{position:fixed;inset:0;touch-action:none}
+.t{position:fixed;left:0;right:0;text-align:center;padding:0 20px;pointer-events:none;opacity:0;text-shadow:0 0 18px #000,0 0 8px #000}
+#head{top:calc(env(safe-area-inset-top,0px) + 18px);font-size:clamp(19px,4.5vw,30px);font-style:italic}
+#count{top:calc(env(safe-area-inset-top,0px) + 82px);font-size:17px;color:#ff8fcf;font-variant-numeric:tabular-nums}
+#msg{bottom:calc(env(safe-area-inset-bottom,0px) + 72px);font-size:clamp(23px,5.5vw,40px);line-height:1.3}
+#bar{position:fixed;left:16px;right:16px;bottom:calc(env(safe-area-inset-bottom,0px) + 14px);display:flex;gap:12px;align-items:center;max-width:520px;margin:auto}
+button{background:none;border:1px solid #ff4fb088;color:#ffe6f4;border-radius:20px;padding:6px 16px;font:17px 'Cormorant Garamond',Georgia,serif;min-width:80px}
+input{flex:1;accent-color:#ff4fb0}
+</style></head><body>
+<div class="t" id="head">“Happy birthday Halima”</div>
+<div class="t" id="count"></div>
+<div class="t" id="msg">Every country says it differently.<br>Every heart wishes you joy.</div>
+<div id="bar"><button id="play">Pause</button><input id="seek" type="range" min="0" max="28" step="0.01" value="0" aria-label="Timeline"></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const PHRASES=`Happy birthday|Feliz cumpleaños|Joyeux anniversaire|Alles Gute zum Geburtstag|Buon compleanno|Feliz aniversário|Parabéns|عيد ميلاد سعيد|お誕生日おめでとう|生日快乐|生日快樂|생일 축하해|जन्मदिन मुबारक|С днём рождения|З днем народження|Wszystkiego najlepszego|Všechno nejlepší k narozeninám|Všetko najlepšie k narodeninám|Sretan rođendan|Срећан рођендан|Vse najboljše|Честит рожден ден|Среќен роденден|La mulți ani|Boldog születésnapot|Χρόνια πολλά|Doğum günün kutlu olsun|Gefeliciteerd|Tillykke med fødselsdagen|Gratulerer med dagen|Grattis på födelsedagen|Til hamingju með afmælið|Hyvää syntymäpäivää|Palju õnne sünnipäevaks|Daudz laimes dzimšanas dienā|Su gimtadieniu|Gëzuar ditëlindjen|Lá breithe shona duit|Penblwydd hapus|Zorionak|Per molts anys|Feliz aniversario|Veels geluk met jou verjaarsdag|Heri ya siku ya kuzaliwa|E ku ojo ibi|መልካም ልደት|יום הולדת שמח|تولدت مبارک|سالگرہ مبارک|শুভ জন্মদিন|ਜਨਮਦਿਨ ਮੁਬਾਰਕ|જન્મદિવસની શુભેચ્છા|वाढदिवसाच्या शुभेच्छा|பிறந்தநாள் வாழ்த்துக்கள்|పుట్టినరోజు శుభాకాంక్షలు|ಹುಟ್ಟುಹಬ್ಬದ ಶುಭಾಶಯಗಳು|ജന്മദിനാശംസകൾ|සුබ උපන්දිනයක්|जन्मदिनको शुभकामना|สุขสันต์วันเกิด|Chúc mừng sinh nhật|Selamat ulang tahun|Selamat hari jadi|Maligayang kaarawan|Төрсөн өдрийн мэнд|Туған күніңмен|Tugʻilgan kuning bilan|Ad günün mübarək|გილოცავ დაბადების დღეს|Ծնունդդ շնորհավոր|Hauʻoli lā hānau|Feliĉan naskiĝtagon|Bòn anivèsè`.split('|').map(p=>p.startsWith('عيد')?p+' يا حليمة':p+' Halima');
+// hand-traced coastlines: lon,lat pairs
+const LAND=[
+"-168,66 -156,71 -128,70 -95,69 -82,73 -81,63 -94,59 -82,52 -79,62 -64,60 -56,52 -66,45 -70,42 -76,35 -81,31 -80,25 -83,29 -90,30 -97,27 -97,21 -90,19 -87,21 -88,16 -83,15 -81,9 -77,8 -85,10 -92,15 -105,20 -110,24 -115,30 -110,23 -124,40 -124,48 -135,57 -150,61 -165,55 -158,58 -165,61",
+"-77,8 -72,12 -62,10 -50,2 -35,-6 -39,-14 -41,-22 -48,-26 -58,-35 -63,-41 -68,-50 -69,-55 -75,-50 -71,-30 -70,-18 -81,-6 -79,2",
+"-55,60 -44,60 -22,70 -18,80 -35,83 -62,82 -73,78 -55,70",
+"-10,36 -9,43 -2,43 -5,48 2,51 8,54 8,57 11,56 12,54 20,55 24,60 30,60 22,61 25,65 21,65 17,61 19,58 12,56 5,59 5,62 14,68 28,71 41,67 60,69 60,55 50,46 40,47 37,45 28,44 28,41 23,40 23,37 20,40 13,46 12,44 18,40 16,38 10,44 3,43 0,39 -5,36",
+"-6,50 2,51 1,53 -2,56 -3,58 -6,58 -5,54 -3,53 -5,52","-10,52 -6,52 -6,55 -10,54","-24,65 -14,65 -16,67 -23,66",
+"-17,15 -17,21 -10,30 -6,36 10,37 11,34 20,31 33,31 37,22 43,12 51,12 40,-3 41,-15 35,-24 27,-34 18,-34 12,-17 14,-5 9,4 -8,4",
+"44,-25 50,-16 49,-12 44,-17",
+"37,45 50,46 60,55 60,69 73,73 105,78 130,72 160,70 180,69 180,65 163,60 157,51 156,60 142,59 135,55 141,52 130,42 129,35 126,39 118,39 122,31 115,22 108,21 109,12 105,9 100,13 104,1 98,8 97,17 91,22 87,21 80,13 77,8 73,18 67,25 57,25 48,30 56,27 60,22 52,17 43,13 34,28 36,36 27,37 29,41 40,41",
+"130,31 136,35 141,35 142,45 140,41 136,37 131,34","95,5 106,-6 104,-6","106,-6 115,-8 106,-7","109,1 117,7 119,1 116,-4 110,-3","119,0 125,1 121,-3 120,-6","131,-1 141,-3 150,-10 141,-9 134,-4","120,18 122,18 126,7 122,7","80,10 82,7 80,6","95,5 98,4 106,-5 103,-5",
+"113,-22 122,-18 130,-12 136,-12 136,-16 141,-11 146,-19 153,-26 150,-37 140,-38 131,-32 115,-35","145,-41 148,-41 147,-43","172,-34 178,-38 175,-41","173,-41 168,-46 167,-45",
+"-180,-90 -180,-78 -100,-73 -60,-65 -58,-75 -20,-72 40,-68 90,-66 140,-67 180,-78 180,-90"];
+const W=1440,H=720,m=document.createElement('canvas');m.width=W;m.height=H;
+const mc=m.getContext('2d');mc.fillStyle='#fff';
+for(const s of LAND){mc.beginPath();s.split(' ').forEach((p,i)=>{const[a,b]=p.split(',').map(Number);mc[i?'lineTo':'moveTo']((a+180)*4,(90-b)*4)});mc.fill()}
+const md=mc.getImageData(0,0,W,H).data;
+const isLand=(lat,lon)=>md[(Math.min(H-1,(90-lat)*4|0)*W+Math.min(W-1,(lon+180)*4|0))*4+3]>127;
+
+const renderer=new THREE.WebGLRenderer({antialias:true});renderer.setPixelRatio(Math.min(devicePixelRatio,2));document.body.prepend(renderer.domElement);
+renderer.setClearColor(0x000000);
+const scene=new THREE.Scene(),cam=new THREE.PerspectiveCamera(45,1,.005,50),globe=new THREE.Group();scene.add(globe);
+const R=THREE.MathUtils.degToRad;
+const vec=(lat,lon)=>new THREE.Vector3(Math.cos(R(lat))*Math.sin(R(lon)),Math.sin(R(lat)),Math.cos(R(lat))*Math.cos(R(lon)));
+// sample the sphere evenly
+const land=[],sea=[],N=80000;
+for(let i=0;i<N;i++){const y=1-2*(i+.5)/N,lat=Math.asin(y)*180/Math.PI,lon=(i*137.50776)%360-180;
+ if(isLand(lat,lon))land.push([lat,lon]);else if(i%5==0)sea.push([lat,lon])}
+for(let i=land.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[land[i],land[j]]=[land[j],land[i]]}
+const n=Math.min(22000,land.length);
+
+const atlas=document.createElement('canvas');atlas.width=atlas.height=2048;
+const tex=new THREE.CanvasTexture(atlas);tex.anisotropy=renderer.capabilities.getMaxAnisotropy();
+function drawAtlas(){const c=atlas.getContext('2d');c.clearRect(0,0,2048,2048);c.fillStyle='#fff';c.textAlign='center';c.textBaseline='middle';
+ PHRASES.forEach((p,i)=>{c.font='600 40px system-ui,sans-serif';c.fillText(p,(i%4)*512+256,(i/4|0)*64+32,496)});tex.needsUpdate=true}
+drawAtlas();document.fonts.ready.then(drawAtlas);
+
+const geo=new THREE.InstancedBufferGeometry(),q=new THREE.PlaneGeometry(1,1);
+geo.index=q.index;geo.attributes.position=q.attributes.position;geo.attributes.uv=q.attributes.uv;
+const P=new Float32Array(n*3),E=new Float32Array(n*3),Nn=new Float32Array(n*3),I=new Float32Array(n*4);
+for(let i=0;i<n;i++){const[lat,lon]=land[i],v=vec(lat,lon),e=new THREE.Vector3(Math.cos(R(lon)),0,-Math.sin(R(lon))),up=v.clone().cross(e);
+ v.toArray(P,i*3);e.toArray(E,i*3);up.toArray(Nn,i*3);
+ const k=Math.random()<.3?Math.random()*8|0:i%PHRASES.length;
+ I.set([k,.0065+Math.pow(Math.random(),4)*.008,Math.random(),Math.random()],i*4)}
+for(const[a,v,s]of[['aP',P,3],['aE',E,3],['aU',Nn,3],['aI',I,4]])geo.setAttribute(a,new THREE.InstancedBufferAttribute(v,s));
+geo.instanceCount=n;
+const nc=document.createElement('canvas');nc.width=900;nc.height=320;const x=nc.getContext('2d');x.font='italic bold 260px Georgia,serif';x.textAlign='center';x.textBaseline='middle';x.fillText('Halima',450,160,860);
+const nd=x.getImageData(0,0,900,320).data,pts=[];for(let i=3;i<nd.length;i+=4)if(nd[i]>127){const k=i>>2;pts.push([k%900,k/900|0])}
+const T=new Float32Array(n*3);for(let i=0;i<n;i++){const p=pts[Math.random()*pts.length|0];T.set([(p[0]-450)/390,(160-p[1])/390,Math.random()<.6?.16:Math.random()*.32-.16],i*3)}
+geo.setAttribute('aT',new THREE.InstancedBufferAttribute(T,3));
+const U={map:{value:tex},reveal:{value:0},deep:{value:0},time:{value:0},boom:{value:0},form:{value:0}};
+const words=new THREE.Mesh(geo,new THREE.ShaderMaterial({uniforms:U,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,side:THREE.DoubleSide,
+vertexShader:`attribute vec3 aP,aE,aU,aT;uniform float boom,form;attribute vec4 aI;uniform float reveal,deep,time;varying vec2 v;varying float a;varying vec3 c;
+void main(){float k=aI.x;v=(vec2(mod(k,4.),31.-floor(k/4.))+uv)/vec2(4.,32.);
+ float s=aI.y*(1.+deep*step(.93,aI.w)*1.2);
+ float r=1.004+deep*aI.z*aI.z*.22+deep*.006*sin(time+aI.w*40.);
+ float t=(aI.w-.5)*deep*.9;
+ vec3 e=aE*cos(t)+aU*sin(t),u=aU*cos(t)-aE*sin(t);
+ vec3 p=aP*r+(e*position.x*8.+u*position.y)*s;
+ vec4 mv=modelViewMatrix*vec4(p,1.);
+ float face=dot(normalize(normalMatrix*aP),normalize(-mv.xyz));
+ a=smoothstep(aI.z*.85,aI.z*.85+.15,reveal)*mix(.3+.7*smoothstep(0.,.6,face),.9,deep)*smoothstep(.012,.06,-mv.z);
+ c=mix(vec3(1.,.22,.62),vec3(.72,.35,1.),step(.82,aI.w));c=mix(c,vec3(1.,.82,.93),step(.93,aI.z));
+ vec3 dir=normalize(aP+vec3(aI.z-.5,aI.w-.5,aI.z*aI.w-.25)*1.4);
+ mv.xyz+=mat3(viewMatrix)*dir*boom*(.6+aI.z*1.8);
+ float an=sin(time*.6)*.65;
+ vec3 q=vec3(aT.x*cos(an)+aT.z*sin(an),aT.y,aT.z*cos(an)-aT.x*sin(an));
+ vec4 tv=viewMatrix*vec4(q,1.);tv.xy+=position.xy*vec2(8.,1.)*.0075;
+ mv=mix(mv,tv,form);a=mix(a,mix(.9,.4,form),boom);
+ float front=step(.159,aT.z);
+ float sh=exp(-pow((aT.x+aT.y*.5-mod(time*.9,4.)+2.)*7.,2.));
+ float tw=pow(max(0.,sin(time*3.+aI.w*90.)),30.)*step(.85,aI.z);
+ c=mix(c,mix(vec3(.55,.08,.75),vec3(1.,.36,.7),front),form);
+ c=mix(c,vec3(1.,.96,.9),form*clamp(sh*(.4+.6*front)+tw,0.,1.));
+ a*=mix(1.,mix(.55,1.15,front)+sh*.6+tw,form);
+ gl_Position=projectionMatrix*mv;}`,
+fragmentShader:`uniform sampler2D map;varying vec2 v;varying float a;varying vec3 c;
+void main(){float m=texture2D(map,v).a;if(m<.02)discard;gl_FragColor=vec4(c,m*a);}`}));
+words.frustumCulled=false;
+globe.add(new THREE.Mesh(new THREE.SphereGeometry(.993,96,64),new THREE.MeshBasicMaterial({color:0x040b22})));
+const dg=new THREE.BufferGeometry().setFromPoints(sea.map(([a,b])=>vec(a,b).multiplyScalar(.998)));
+globe.add(new THREE.Points(dg,new THREE.PointsMaterial({color:0x1d86c8,size:.006,transparent:true,opacity:.6,depthWrite:false})));
+globe.add(words);
+const rim=new THREE.Mesh(new THREE.SphereGeometry(1.07,96,64),new THREE.ShaderMaterial({transparent:true,depthWrite:false,side:THREE.BackSide,blending:THREE.AdditiveBlending,
+vertexShader:`varying float d;void main(){vec4 mv=modelViewMatrix*vec4(position,1.);d=dot(normalize(normalMatrix*normal),normalize(-mv.xyz));gl_Position=projectionMatrix*mv;}`,
+fragmentShader:`varying float d;void main(){float x=clamp(-d/.356,0.,1.);gl_FragColor=vec4(1.,.18,.65,pow(x,2.5)*.9);}`}));
+scene.add(rim);
+
+let base=3.4;
+function resize(){const w=innerWidth,h=innerHeight;renderer.setSize(w,h);cam.aspect=w/h;cam.updateProjectionMatrix();
+ base=Math.max(3.5,1.2/(Math.tan(R(22.5))*cam.aspect))}
+addEventListener('resize',resize);resize();
+const $=id=>document.getElementById(id),ss=(a,b,x)=>{x=Math.min(1,Math.max(0,(x-a)/(b-a)));return x*x*(3-2*x)},mix=(a,b,k)=>a+(b-a)*k;
+let t=0,playing=true,last=0,spin=0,tilt=0,extra=0,drag=null;
+$('play').onclick=()=>{if(t>=28){t=0;extra=0;playing=true}else playing=!playing};
+$('seek').oninput=e=>{t=+e.target.value;playing=false};
+const el=renderer.domElement;
+el.onpointerdown=e=>{drag=[e.clientX,e.clientY];el.setPointerCapture(e.pointerId)};
+el.onpointerup=el.onpointercancel=()=>drag=null;
+el.onpointermove=e=>{if(!drag)return;spin+=(e.clientX-drag[0])*.006;tilt=Math.max(-1,Math.min(1,tilt+(e.clientY-drag[1])*.004));drag=[e.clientX,e.clientY]};
+function frame(now){const dt=Math.min(.05,(now-last)/1000||0);last=now;
+ if(playing){t=Math.min(28,t+dt);if(t>=28)extra+=dt}
+ // 0-4 form, 4-8 densify, 8-12 dive, 12-16 travel, 16-20 return, 20-24 message
+ const dive=ss(8.5,12,t)*(1-ss(16,20,t)),travel=ss(11,17,t);
+ U.reveal.value=.7*ss(0,4,t)+.3*ss(4,8,t);U.deep.value=ss(9,12,t)*(1-ss(16,19.5,t));U.time.value=now/1000;
+ globe.rotation.set(.18+tilt,R(-68)+spin+(t+extra)*.07,0);
+ // exponential dolly keeps the dive smooth
+ const z=base*Math.pow(1.2/base,dive);
+ cam.position.set(Math.sin((travel-.5)*.5)*dive*.3,Math.sin(travel*Math.PI)*dive*.12,z);
+ cam.lookAt(cam.position.x*(1+dive*.4),cam.position.y*.8,0);
+ rim.material.visible=dive<.5&&t<24;globe.children.forEach(o=>{if(o!==words)o.visible=t<24});
+ U.boom.value=ss(24,25.2,t);U.form.value=ss(25.2,27.6,t);
+ $('head').style.opacity=ss(.5,2,t)*(1-ss(8,9,t));
+ const c=ss(1,8,t);
+ $('count').style.opacity=ss(3,4,t)*(1-ss(8,9,t));
+ $('count').textContent=Math.round(n*c).toLocaleString('en-US')+' expressions, '+Math.round(PHRASES.length*c)+' ways to say it';
+ $('msg').style.opacity=ss(20,22,t)*(1-ss(24,24.6,t));
+ $('seek').value=t;$('play').textContent=t>=28?'Replay':playing?'Pause':'Play';
+ renderer.render(scene,cam);requestAnimationFrame(frame)}
+requestAnimationFrame(frame);
+</script></body></html>
