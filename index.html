@@ -7,6 +7,7 @@
 <style>
 :root{color-scheme:dark}
 html,body{margin:0;height:100%;background:#02030a;color:#ffe6f4;font-family:'Cormorant Garamond',Georgia,serif;overflow:hidden}
+body{background:transparent}
 canvas{position:fixed;inset:0;touch-action:none}
 .t{position:fixed;left:0;right:0;text-align:center;padding:0 20px;pointer-events:none;opacity:0;text-shadow:0 0 18px #000,0 0 8px #000}
 #head{top:calc(env(safe-area-inset-top,0px) + 18px);font-size:clamp(19px,4.5vw,30px);font-style:italic}
@@ -19,7 +20,185 @@ input{flex:1;accent-color:#ff4fb0}
 <div class="t" id="head">“Happy birthday Halima”</div>
 <div class="t" id="count"></div>
 <div class="t" id="msg">Every country says it differently.<br>Every heart wishes you joy.</div>
-<div id="bar"><button id="play">Pause</button><input id="seek" type="range" min="0" max="28" step="0.01" value="0" aria-label="Timeline"></div>
+<div id="bar"><button id="play">Pause</button><input id="seek" type="range" min="0" max="32" step="0.01" value="0" aria-label="Timeline"></div>
+<script>
+(() => {
+  const CONFIG = {
+    colors: ['#00b7ff', '#1e6bff', '#00e5ff'], // electric, royal, cyan
+    head: '#e6fbff',
+    fontSize: 16,        // px
+    speed: [5, 18],      // rows per second (min, max)
+    length: [8, 28],     // trail length in characters
+    density: 1,          // streams per column (0.5 sparse, 2 dense)
+    glow: 8              // px, 0 turns it off
+  };
+  const CHARS = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789#&%=/:~+-*<>[]{}$@!?;|^', ...'💙😘🥰🥳😍💝🌹💋🍓🥀💜🩷💕'.match(/./gu), '🫶🏻'];
+
+  const canvas = document.createElement('canvas');
+  canvas.setAttribute('aria-hidden', 'true');
+  canvas.style.cssText = 'position:fixed;top:0;left:0;width:100%;height:100%;z-index:-1;pointer-events:none;opacity:.55';
+  document.body.prepend(canvas);
+  const ctx = canvas.getContext('2d');
+
+  const rand = (a, b) => a + Math.random() * (b - a);
+  const glyph = () => Math.random() * CHARS.length | 0;
+  const cellW = CONFIG.fontSize * 1.3, cellH = CONFIG.fontSize * 1.15;
+  const pad = CONFIG.glow + 2, sw = cellW + pad * 2, sh = cellH + pad * 2;
+  let width = 0, height = 0, dpr = 1, streams = [], sheets = [], last = 0;
+
+  // Pre-render every glyph once: glow is costly to draw each frame
+  function makeSheet(color) {
+    const c = document.createElement('canvas');
+    const w = Math.ceil(sw * dpr), h = Math.ceil(sh * dpr);
+    c.width = w * CHARS.length; c.height = h;
+    const g = c.getContext('2d');
+    g.font = `${CONFIG.fontSize * dpr}px ui-monospace, Menlo, Consolas, monospace`;
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillStyle = g.shadowColor = color;
+    g.shadowBlur = CONFIG.glow * dpr;
+    const t = document.createElement('canvas');
+    t.width = w; t.height = h;
+    const p = t.getContext('2d');
+    p.font = g.font; p.textAlign = 'center'; p.textBaseline = 'middle';
+    CHARS.forEach((ch, i) => {
+      if (!/\p{Extended_Pictographic}/u.test(ch)) return g.fillText(ch, i * w + w / 2, h / 2);
+      // recolor the emoji blue while keeping its details
+      p.globalCompositeOperation = 'source-over';
+      p.clearRect(0, 0, w, h); p.fillText(ch, w / 2, h / 2);
+      p.globalCompositeOperation = 'color';
+      p.fillStyle = color; p.fillRect(0, 0, w, h);
+      p.globalCompositeOperation = 'destination-in';
+      p.fillText(ch, w / 2, h / 2);
+      g.drawImage(t, i * w, 0);
+    });
+    return { img: c, w, h };
+  }
+
+  function newStream(col, initial) {
+    const len = Math.round(rand(...CONFIG.length));
+    const rows = height / cellH;
+    return {
+      col, len,
+      y: initial ? rand(-rows, rows) : -rand(0, rows * 0.6),
+      speed: rand(...CONFIG.speed),
+      color: Math.random() * CONFIG.colors.length | 0,
+      chars: Array.from({ length: len }, glyph)
+    };
+  }
+
+  function resize() {
+    const w = canvas.clientWidth, h = canvas.clientHeight;
+    const d = Math.min(window.devicePixelRatio || 1, 2);
+    // Ignore small height changes from mobile address bars
+    const rebuild = w !== width || d !== dpr || Math.abs(h - height) > 150;
+    width = w; height = h; dpr = d;
+    canvas.width = w * d; canvas.height = h * d;
+    if (rebuild) {
+      sheets = [...CONFIG.colors, CONFIG.head].map(makeSheet);
+      const cols = Math.ceil(w / cellW);
+      streams = Array.from({ length: Math.round(cols * CONFIG.density) }, (_, i) => newStream(i % cols, true));
+    }
+    draw(0);
+  }
+
+  const unit = v => Math.min(1, Math.max(0, v));
+  let parts = null, key = '';
+
+  // After "Halima" has formed (28 s), falling characters swirl into I + heart
+  function gather(T) {
+    if (T < 28) { parts = null; return; }
+    const top = height / 2 - 0.42 / ((window.loveBase || 3.5) * 0.4142) * height / 2;
+    const S = Math.max(60, Math.min(width * 0.45, top - 30, 220));
+    const step = Math.max(5, S / 20);
+    if (!parts || key !== width + 'x' + height) {
+      key = width + 'x' + height;
+      const c = document.createElement('canvas');
+      c.width = Math.ceil(S * 1.75); c.height = Math.ceil(S);
+      const g = c.getContext('2d');
+      g.scale(S, S);
+      g.fillRect(0, 0, .48, .18); g.fillRect(.14, 0, .2, 1); g.fillRect(0, .82, .48, .18);
+      g.beginPath();
+      g.moveTo(1.2, 1);
+      g.bezierCurveTo(.95, .8, .65, .58, .65, .3);
+      g.bezierCurveTo(.65, -.04, 1.08, -.08, 1.2, .22);
+      g.bezierCurveTo(1.32, -.08, 1.75, -.04, 1.75, .3);
+      g.bezierCurveTo(1.75, .58, 1.45, .8, 1.2, 1);
+      g.fill();
+      const d = g.getImageData(0, 0, c.width, c.height).data;
+      parts = [];
+      for (let y = step / 2; y < c.height; y += step)
+        for (let x = step / 2; x < c.width; x += step) {
+          if (d[((y | 0) * c.width + (x | 0)) * 4 + 3] < 128) continue;
+          const s = streams[Math.random() * streams.length | 0];
+          const fy = (s.y - Math.random() * s.len) * cellH;
+          parts.push({
+            x, y, sx: s.col * cellW, sy: ((fy % height) + height) % height,
+            delay: Math.random() * .8, a: Math.random() * 6.28, ch: glyph(),
+            color: Math.random() < .1 ? sheets.length - 1 : x < S * .55 ? 2 : Math.random() * 2 | 0
+          });
+        }
+    }
+    const ox = width / 2 - S * .875, oy = top - S - 14, cx = width / 2, cy = oy + S / 2;
+    const formed = unit((T - 30.8) / 1.2);
+    const pulse = 1 + .045 * Math.sin(performance.now() / 260) * formed;
+    const glow = ctx.createRadialGradient(cx * dpr, cy * dpr, 0, cx * dpr, cy * dpr, S * 1.2 * dpr);
+    glow.addColorStop(0, `rgba(0,140,255,${.28 * formed * pulse})`);
+    glow.addColorStop(1, 'rgba(0,140,255,0)');
+    ctx.globalAlpha = 1; ctx.fillStyle = glow;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    const size = step * 1.7 / CONFIG.fontSize;
+    for (const q of parts) {
+      const k = unit((T - 28 - q.delay) / 2.6), e = k * k * (3 - 2 * k);
+      const swirl = Math.sin(e * Math.PI) * S * .55;
+      const tx = cx + (ox + q.x - cx) * pulse, ty = cy + (oy + q.y - cy) * pulse;
+      const x = q.sx + (tx - q.sx) * e + Math.cos(q.a + e * 5) * swirl;
+      const y = q.sy + (ty - q.sy) * e + Math.sin(q.a + e * 5) * swirl;
+      const sheet = sheets[q.color], w = sheet.w * size, h = sheet.h * size;
+      ctx.globalAlpha = unit((T - 28) * 3);
+      ctx.drawImage(sheet.img, q.ch * sheet.w, 0, sheet.w, sheet.h, x * dpr - w / 2, y * dpr - h / 2, w, h);
+    }
+  }
+
+  function draw(dt) {
+    const T = window.loveT || 0, p = unit((T - 28) / 2.5);
+    canvas.style.opacity = .55 + .45 * p;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    for (let i = 0; i < streams.length; i++) {
+      const s = streams[i];
+      const before = Math.floor(s.y);
+      s.y += s.speed * dt;
+      const row = Math.floor(s.y);
+      if (row !== before) s.chars[((row % s.len) + s.len) % s.len] = glyph();
+      if (dt && Math.random() < 0.05) s.chars[Math.random() * s.len | 0] = glyph();
+
+      for (let k = 0; k < s.len; k++) {
+        const r = row - k;
+        if (r < 0 || r * cellH > height) continue;
+        const sheet = sheets[k === 0 ? sheets.length - 1 : s.color];
+        const ch = s.chars[((r % s.len) + s.len) % s.len];
+        ctx.globalAlpha = Math.pow(1 - k / s.len, 1.6) * (1 - .85 * p);
+        ctx.drawImage(sheet.img, ch * sheet.w, 0, sheet.w, sheet.h,
+          (s.col * cellW - pad) * dpr, (r * cellH - pad) * dpr, sheet.w, sheet.h);
+      }
+      if ((row - s.len) * cellH > height) streams[i] = newStream(s.col, false);
+    }
+    gather(T);
+    ctx.globalAlpha = 1;
+  }
+
+  const still = window.matchMedia('(prefers-reduced-motion: reduce)');
+  function loop(now) {
+    const dt = last ? Math.min((now - last) / 1000, 0.05) : 0;
+    last = now;
+    draw(still.matches ? 0 : dt);
+    requestAnimationFrame(loop);
+  }
+
+  window.addEventListener('resize', resize);
+  resize();
+  requestAnimationFrame(loop);
+})();
+</script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
 const PHRASES=`Happy birthday|Feliz cumpleaños|Joyeux anniversaire|Alles Gute zum Geburtstag|Buon compleanno|Feliz aniversário|Parabéns|عيد ميلاد سعيد|お誕生日おめでとう|生日快乐|生日快樂|생일 축하해|जन्मदिन मुबारक|С днём рождения|З днем народження|Wszystkiego najlepszego|Všechno nejlepší k narozeninám|Všetko najlepšie k narodeninám|Sretan rođendan|Срећан рођендан|Vse najboljše|Честит рожден ден|Среќен роденден|La mulți ani|Boldog születésnapot|Χρόνια πολλά|Doğum günün kutlu olsun|Gefeliciteerd|Tillykke med fødselsdagen|Gratulerer med dagen|Grattis på födelsedagen|Til hamingju með afmælið|Hyvää syntymäpäivää|Palju õnne sünnipäevaks|Daudz laimes dzimšanas dienā|Su gimtadieniu|Gëzuar ditëlindjen|Lá breithe shona duit|Penblwydd hapus|Zorionak|Per molts anys|Feliz aniversario|Veels geluk met jou verjaarsdag|Heri ya siku ya kuzaliwa|E ku ojo ibi|መልካም ልደት|יום הולדת שמח|تولدت مبارک|سالگرہ مبارک|শুভ জন্মদিন|ਜਨਮਦਿਨ ਮੁਬਾਰਕ|જન્મદિવસની શુભેચ્છા|वाढदिवसाच्या शुभेच्छा|பிறந்தநாள் வாழ்த்துக்கள்|పుట్టినరోజు శుభాకాంక్షలు|ಹುಟ್ಟುಹಬ್ಬದ ಶುಭಾಶಯಗಳು|ജന്മദിനാശംസകൾ|සුබ උපන්දිනයක්|जन्मदिनको शुभकामना|สุขสันต์วันเกิด|Chúc mừng sinh nhật|Selamat ulang tahun|Selamat hari jadi|Maligayang kaarawan|Төрсөн өдрийн мэнд|Туған күніңмен|Tugʻilgan kuning bilan|Ad günün mübarək|გილოცავ დაბადების დღეს|Ծնունդդ շնորհավոր|Hauʻoli lā hānau|Feliĉan naskiĝtagon|Bòn anivèsè`.split('|').map(p=>p.startsWith('عيد')?p+' يا حليمة':p+' Halima');
@@ -42,8 +221,8 @@ for(const s of LAND){mc.beginPath();s.split(' ').forEach((p,i)=>{const[a,b]=p.sp
 const md=mc.getImageData(0,0,W,H).data;
 const isLand=(lat,lon)=>md[(Math.min(H-1,(90-lat)*4|0)*W+Math.min(W-1,(lon+180)*4|0))*4+3]>127;
 
-const renderer=new THREE.WebGLRenderer({antialias:true});renderer.setPixelRatio(Math.min(devicePixelRatio,2));document.body.prepend(renderer.domElement);
-renderer.setClearColor(0x000000);
+const renderer=new THREE.WebGLRenderer({antialias:true,alpha:true});renderer.setPixelRatio(Math.min(devicePixelRatio,2));document.body.prepend(renderer.domElement);
+renderer.setClearColor(0x000000,0);
 const scene=new THREE.Scene(),cam=new THREE.PerspectiveCamera(45,1,.005,50),globe=new THREE.Group();scene.add(globe);
 const R=THREE.MathUtils.degToRad;
 const vec=(lat,lon)=>new THREE.Vector3(Math.cos(R(lat))*Math.sin(R(lon)),Math.sin(R(lat)),Math.cos(R(lat))*Math.cos(R(lon)));
@@ -117,14 +296,14 @@ function resize(){const w=innerWidth,h=innerHeight;renderer.setSize(w,h);cam.asp
 addEventListener('resize',resize);resize();
 const $=id=>document.getElementById(id),ss=(a,b,x)=>{x=Math.min(1,Math.max(0,(x-a)/(b-a)));return x*x*(3-2*x)},mix=(a,b,k)=>a+(b-a)*k;
 let t=0,playing=true,last=0,spin=0,tilt=0,extra=0,drag=null;
-$('play').onclick=()=>{if(t>=28){t=0;extra=0;playing=true}else playing=!playing};
+$('play').onclick=()=>{if(t>=32){t=0;extra=0;playing=true}else playing=!playing};
 $('seek').oninput=e=>{t=+e.target.value;playing=false};
 const el=renderer.domElement;
 el.onpointerdown=e=>{drag=[e.clientX,e.clientY];el.setPointerCapture(e.pointerId)};
 el.onpointerup=el.onpointercancel=()=>drag=null;
 el.onpointermove=e=>{if(!drag)return;spin+=(e.clientX-drag[0])*.006;tilt=Math.max(-1,Math.min(1,tilt+(e.clientY-drag[1])*.004));drag=[e.clientX,e.clientY]};
 function frame(now){const dt=Math.min(.05,(now-last)/1000||0);last=now;
- if(playing){t=Math.min(28,t+dt);if(t>=28)extra+=dt}
+ if(playing){t=Math.min(32,t+dt);if(t>=32)extra+=dt}
  // 0-4 form, 4-8 densify, 8-12 dive, 12-16 travel, 16-20 return, 20-24 message
  const dive=ss(8.5,12,t)*(1-ss(16,20,t)),travel=ss(11,17,t);
  U.reveal.value=.7*ss(0,4,t)+.3*ss(4,8,t);U.deep.value=ss(9,12,t)*(1-ss(16,19.5,t));U.time.value=now/1000;
@@ -140,8 +319,8 @@ function frame(now){const dt=Math.min(.05,(now-last)/1000||0);last=now;
  $('count').style.opacity=ss(3,4,t)*(1-ss(8,9,t));
  $('count').textContent=Math.round(n*c).toLocaleString('en-US')+' expressions, '+Math.round(PHRASES.length*c)+' ways to say it';
  $('msg').style.opacity=ss(20,22,t)*(1-ss(24,24.6,t));
- $('seek').value=t;$('play').textContent=t>=28?'Replay':playing?'Pause':'Play';
- renderer.render(scene,cam);requestAnimationFrame(frame)}
+ $('seek').value=t;$('play').textContent=t>=32?'Replay':playing?'Pause':'Play';
+ window.loveT=t;window.loveBase=base;renderer.render(scene,cam);requestAnimationFrame(frame)}
 requestAnimationFrame(frame);
 </script>
 <script data-goatcounter="https://kratos77.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
